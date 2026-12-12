@@ -100,6 +100,8 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install .
 ```
 
+Or run it in Docker, with everything included: see [Running it in Docker](#running-it-in-docker).
+
 ## Use it in three steps
 
 **1. Scan.** This only reads your files.
@@ -231,6 +233,10 @@ ExecStart=/home/listener/musicdedup/.venv/bin/musicdedup serve plan.json \
     --host 0.0.0.0 --library /srv/music --move-to /srv/music/.musicdedup-quarantine \
     --log-file dashboard.log
 Nice=10
+# A rescan runs in its own process. If it runs out of memory, the kernel kills it
+# (the dashboard reports a failed scan); continue keeps the dashboard running.
+MemoryMax=3G
+OOMPolicy=continue
 Restart=on-failure
 
 [Install]
@@ -241,6 +247,63 @@ The first start shows the scan screen; press Scan, or add `--scan-on-start`. If 
 is on a network or automounted share, order the unit after that mount (for an automount,
 `Wants=` and `After=` on its `.automount` unit, so that the share unmounting when idle
 doesn't stop the service).
+
+### Running it in Docker
+
+An image with `fpcalc` and `ffmpeg` included is published for amd64 and arm64 as
+`ghcr.io/jamezuk/musicdeduplicator`, tagged `latest`, with each version (`2.2.0`) and
+each minor series (`2.2`). With Docker Compose:
+
+```yaml
+# compose.yaml
+services:
+  musicdedup:
+    image: ghcr.io/jamezuk/musicdeduplicator:latest
+    user: "1000:1000"               # the owner of the music: `id -u` and `id -g`
+    ports:
+      - "8650:8650"
+    volumes:
+      - /srv/music:/music           # the library
+      - ./data:/data                # the plan, the fingerprint cache and the history
+    mem_limit: 3g                   # a scan of 130,000 tracks peaks at about 2.2 GB
+    restart: unless-stopped
+```
+
+Create `./data` before the first start, owned by the same user (`mkdir data`), or Docker
+creates it owned by root and the dashboard can't write to it. Then `docker compose up -d`
+and open `http://your-server:8650`.
+
+The default command is the dashboard, as above, with duplicates moved to the hidden folder
+`/music/.musicdedup-quarantine` (created on the first start, so the library must be
+writable). To change any option, give the whole command:
+
+```yaml
+    command: [serve, /data/musicdedup-plan.json, --host, 0.0.0.0, --library, /music,
+              --move-to, /music/.musicdedup-quarantine, --hostname, nas.lan, --workers, "4"]
+```
+
+- **A host name.** Reaching the dashboard as `http://nas.lan:8650` needs
+  `--hostname nas.lan`; IP addresses always work.
+- **Who gets in** is as described in [Who can use it](#who-can-use-it): by default only
+  private (LAN) addresses. Behind a reverse proxy every request comes from the proxy's
+  address, which is private too, so if the proxy is reachable from the internet use
+  `--auth authelia --trusted-proxy` with the proxy's address.
+- **A quarantine somewhere else.** Mount it (`- /srv/quarantine:/quarantine`) and use
+  `--move-to /quarantine`. Even on the same disk as the library, the container sees two
+  mounts, so each move is a copy, checked, then a delete: slower than the instant move
+  into a quarantine inside the library.
+- **Review only.** Mount the library read-only (`/srv/music:/music:ro`) and leave
+  `--move-to` out of the command.
+- **CPU.** Fingerprinting uses every CPU the host has, whatever limit the container has;
+  `--workers` sets how many.
+
+The command line works too. Every command runs in a fresh container with the same folders:
+
+```bash
+docker compose run --rm musicdedup scan /music -o /data/plan.json
+docker compose run --rm musicdedup apply /data/plan.json --move-to /music/.musicdedup-quarantine
+docker compose run --rm musicdedup undo /music/.musicdedup-quarantine/musicdedup-journal-....jsonl
+```
 
 ## What counts as a duplicate
 

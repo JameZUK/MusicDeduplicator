@@ -239,3 +239,47 @@ def test_scan_errors_and_logs_come_back_from_the_child(tmp_path, caplog):
     assert st['state'] == 'failed' and 'plan.json' in st['error']
     assert any(r.name == 'musicdedup.web.server' and 'scan failed' in r.getMessage() for r in caplog.records)
     assert any(r.name == 'musicdedup.scanner' for r in caplog.records)    # forwarded from the child
+
+
+# -- serve's quarantine folder ---------------------------------------------------------
+
+
+class _NoServer:
+    def serve_forever(self):
+        pass
+
+    def server_close(self):
+        pass
+
+
+def test_serve_creates_a_missing_quarantine_inside_an_existing_folder(tmp_path, monkeypatch):
+    """A fresh install (a new container, say) starts with the quarantine not there yet."""
+    from musicdedup import cli
+    from musicdedup.web import server as web_server
+    monkeypatch.setattr(web_server, 'make_server', lambda app, host, port: _NoServer())
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
+    lib = tmp_path / 'music'
+    lib.mkdir()
+    q = lib / '.musicdedup-quarantine'
+    assert cli.main(['serve', str(tmp_path / 'plan.json'), '--library', str(lib), '--move-to', str(q),
+                     '--cache', str(tmp_path / 'cache.db')]) == 0
+    assert q.is_dir()
+
+
+def test_serve_refuses_a_quarantine_whose_parent_is_missing(tmp_path):
+    from musicdedup import cli
+    q = tmp_path / 'no-such-folder' / 'quarantine'
+    assert cli.main(['serve', str(tmp_path / 'plan.json'), '--move-to', str(q)]) == 2
+    assert not q.parent.exists()
+
+
+@pytest.mark.skipif(not os.path.exists('/proc/self/oom_score_adj'), reason="Linux only")
+def test_the_scan_process_is_first_to_go_if_memory_runs_out():
+    import subprocess
+    import sys
+    code = ("from musicdedup.web.server import _prefer_oom_kill, SCAN_OOM_SCORE_ADJ; _prefer_oom_kill(); "
+            "import subprocess; print(open('/proc/self/oom_score_adj').read().strip(), SCAN_OOM_SCORE_ADJ, "
+            "subprocess.run(['cat', '/proc/self/oom_score_adj'], capture_output=True, text=True).stdout.strip())")
+    mine, wanted, child = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                                         check=True).stdout.split()
+    assert mine == wanted == child   # and the fpcalc processes it starts inherit it

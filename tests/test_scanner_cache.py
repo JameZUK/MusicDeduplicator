@@ -2,6 +2,7 @@ import os
 import sqlite3
 import time
 
+import pytest
 from conftest import make_fp
 
 from musicdedup.cache import Cache
@@ -167,3 +168,19 @@ def test_cache_opens_while_a_scan_holds_the_write_lock(tmp_path):
     assert reader.get('/nowhere.flac', 1, 1) is None
     assert time.monotonic() - started < 5
     writer.rollback()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+def test_an_unwritable_cache_folder_is_a_plain_error(tmp_path, capsys):
+    """No traceback when a folder it must write to isn't writable (a folder mounted into a
+    container that Docker created as root, say)."""
+    from musicdedup.cli import main
+    locked = tmp_path / 'data'
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        assert main(['cache', 'info', '--cache', str(locked / 'cache' / 'fingerprints.db')]) == 1
+    finally:
+        locked.chmod(0o700)
+    err = capsys.readouterr().err
+    assert f"Permission denied: {locked / 'cache'}" in err and 'Traceback' not in err

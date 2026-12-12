@@ -1,0 +1,8 @@
+# The image only needs what pip installs from: everything else is left out of the build.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+**/__pycache__
+**/*.egg-info

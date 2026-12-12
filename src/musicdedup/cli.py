@@ -160,8 +160,17 @@ def cmd_serve(args) -> int:
         log.error("%s", e)
         return 2
     if args.move_to and not os.path.isdir(args.move_to):
-        log.error("--move-to folder does not exist: %s", args.move_to)
-        return 2
+        # Created if its parent exists (a quarantine inside the library, say), so a
+        # fresh install starts; a mistyped parent is still an error.
+        if not os.path.isdir(os.path.dirname(os.path.abspath(args.move_to))):
+            log.error("--move-to folder does not exist: %s", args.move_to)
+            return 2
+        try:
+            os.mkdir(args.move_to)
+        except OSError as e:
+            log.error("Can't create the --move-to folder %s: %s", args.move_to, e.strerror)
+            return 2
+        log.info("Created the quarantine folder %s", args.move_to)
     for p in args.library:
         if not os.path.isdir(p):
             log.error("--library folder does not exist: %s", p)
@@ -291,6 +300,12 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except PlanError as e:
         log.error("%s", e)
+        return 1
+    except PermissionError as e:
+        # A folder it writes to (the cache, the history, the plan) belongs to someone else:
+        # typically a folder mounted into a container that Docker created as root.
+        log.error("Permission denied: %s. Run as a user who can write there.", e.filename or e)
+        log.debug("Details:", exc_info=True)
         return 1
     except KeyboardInterrupt:
         log.error("Interrupted. Fingerprints done so far are cached; any journal is up to date.")

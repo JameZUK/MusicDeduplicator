@@ -308,9 +308,25 @@ class App:
         return jid
 
 
+SCAN_OOM_SCORE_ADJ = 500
+
+
+def _prefer_oom_kill() -> None:
+    """If memory runs out (a container's limit, a systemd MemoryMax), the kernel kills the
+    biggest process first, and goes on to the next while memory is still short. The scan
+    and its fpcalc processes (which inherit this) are marked to go first, so the dashboard
+    survives to report the failed scan. Linux only; raising it needs no privileges."""
+    try:
+        with open('/proc/self/oom_score_adj', 'w') as f:
+            f.write(str(SCAN_OOM_SCORE_ADJ))
+    except OSError:
+        pass
+
+
 def _scan_process(events, cancel, kwargs: dict, level: int) -> None:
     """A dashboard rescan, in its own process. Log records, progress and the outcome
     go back to the server through `events`; setting `cancel` stops it."""
+    _prefer_oom_kill()
     root = logging.getLogger()
     root.handlers[:] = [logging.handlers.QueueHandler(events)]
     root.setLevel(level)

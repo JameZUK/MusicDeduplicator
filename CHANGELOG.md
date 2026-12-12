@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.2.0 — 2026-12-12
+
+### Added
+- A Docker image for amd64 and arm64, `ghcr.io/jamezuk/musicdeduplicator`, with fpcalc and
+  ffmpeg included. By default it runs the dashboard on port 8650 for the library mounted on
+  `/music`, and keeps the plan, the fingerprint cache and the history in `/data`. See
+  "Running it in Docker" in the README.
+
+### Changed
+- `serve --move-to` creates the quarantine folder if it isn't there yet, as long as the
+  folder it goes in exists (so a mistyped path is still an error).
+- A folder musicdedup can't write to (the cache, the history) is reported in one line
+  instead of a traceback.
+
+### Fixed
+- A rescan that ran out of memory under a memory limit (a container's, or systemd's
+  `MemoryMax`) could take the dashboard with it: the kernel killed the scan, then, with
+  memory still short while the scan's fpcalc processes finished, the dashboard. The scan
+  and its fpcalc processes are now marked to be killed first, so the dashboard stays up and
+  reports the failed scan. Under systemd this also needs `OOMPolicy=continue`, since the
+  default stops the whole service when any of its processes is killed; the example unit in
+  the README now sets it, with `MemoryMax`.
+
 ## 2.1.3 — 2026-12-12
 
 ### Fixed
