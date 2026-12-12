@@ -188,6 +188,38 @@ def test_move_file_across_filesystems(tmp_path, monkeypatch):
     assert dst.read_bytes() == b'audio' * 1000 and not src.exists()
 
 
+def test_move_file_between_two_mounts_of_one_filesystem(tmp_path, monkeypatch):
+    """Separate bind mounts for the library and the quarantine (a container): the device
+    is the same, but rename refuses to cross mount points, so the file is copied."""
+    src, dst = tmp_path / 'music' / 'a.flac', tmp_path / 'quarantine' / 'a.flac'
+    src.parent.mkdir()
+    src.write_bytes(b'audio' * 1000)
+
+    def rename_refused(a, b):
+        raise OSError(errno.EXDEV, 'Invalid cross-device link')
+
+    monkeypatch.setattr(executor.os, 'rename', rename_refused)
+    executor.move_file(str(src), str(dst))
+    assert dst.read_bytes() == b'audio' * 1000 and not src.exists()
+    src.write_bytes(b'other')
+    with pytest.raises(FileExistsError):
+        executor.move_file(str(src), str(dst))
+    assert dst.read_bytes() == b'audio' * 1000 and src.read_bytes() == b'other'
+
+
+def test_move_file_other_rename_errors_are_not_retried_as_a_copy(tmp_path, monkeypatch):
+    src, dst = tmp_path / 'a.flac', tmp_path / 'sub' / 'a.flac'
+    src.write_bytes(b'audio')
+
+    def rename_denied(a, b):
+        raise PermissionError(errno.EACCES, 'Permission denied')
+
+    monkeypatch.setattr(executor.os, 'rename', rename_denied)
+    with pytest.raises(PermissionError):
+        executor.move_file(str(src), str(dst))
+    assert src.read_bytes() == b'audio' and not dst.exists()
+
+
 def test_act_on_a_live_copy_of_a_scanned_folder(dup_lib, tmp_path):
     """Scan one copy, act on another: the scanned copy is never touched."""
     import shutil

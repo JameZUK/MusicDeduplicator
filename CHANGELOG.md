@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.3 — 2026-12-12
+
+### Fixed
+- Moving to quarantine failed with "Invalid cross-device link" when the library and the
+  quarantine folder were separate mounts of the same filesystem (two bind mounts in a
+  container, for example). Nothing was lost (each file was reported as not moved), but
+  the apply did nothing. Such moves are now copied, verified and the original removed, as
+  between different filesystems. Undo had the same problem and is fixed too.
+
 ## 2.1.2 — 2026-10-24
 
 ### Fixed

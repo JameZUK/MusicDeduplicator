@@ -127,14 +127,21 @@ def move_file(src: str, dst: str) -> None:
     On one filesystem it is a rename, after checking dst doesn't exist. (A rename,
     not a hard link: through a mergerfs union a rename moves the file on every branch
     that holds it, whereas a link can half-succeed across branches.) Across
-    filesystems it is an exclusive-create copy, verified, then the source removed."""
+    filesystems it is an exclusive-create copy, verified, then the source removed.
+    So is a move between two mounts of one filesystem (separate bind mounts for the
+    library and the quarantine, as in a container): the device is the same, but
+    rename refuses to cross mount points."""
     parent = os.path.dirname(dst)
     os.makedirs(parent, exist_ok=True)
     if os.lstat(src).st_dev == os.stat(parent).st_dev:
         if os.path.lexists(dst):
             raise FileExistsError(errno.EEXIST, 'destination exists', dst)
-        os.rename(src, dst)
-        return
+        try:
+            os.rename(src, dst)
+            return
+        except OSError as e:
+            if e.errno != errno.EXDEV:
+                raise
     with open(src, 'rb') as fin, open(dst, 'xb') as fout:
         shutil.copyfileobj(fin, fout, 1 << 20)
         fout.flush()
